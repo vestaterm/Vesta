@@ -214,6 +214,7 @@ struct VestaConfig {
     var linkHover: Bool         // vesta-link-hover: underline + hand cursor on plain hover.
                                 // Off = ghostty's own rule, which only matches a URL while ⌘ is held.
     var linkClick: LinkClick    // vesta-link-click: which click opens the link under the pointer
+    var newDir: String?         // vesta-new-dir: where ⌘T opens (nil ⇒ the active workspace's cwd)
     var terminalOpacity: CGFloat // ghostty background-opacity (read here so the chrome can
                                  // un-paint the opaque backing that would block see-through)
 
@@ -233,7 +234,14 @@ struct VestaConfig {
         sidebarOpacity = CGFloat(min(max(s["vesta-sidebar-opacity"].flatMap(Double.init) ?? 0.55, 0), 1))
         linkHover    = (s["vesta-link-hover"].map { $0 != "false" && $0 != "0" }) ?? true
         linkClick    = LinkClick(rawValue: s["vesta-link-click"] ?? "") ?? .cmd
+        newDir       = s["vesta-new-dir"].map { ($0 as NSString).expandingTildeInPath }
         terminalOpacity = CGFloat(min(max(s["background-opacity"].flatMap(Double.init) ?? 1, 0), 1))
+    }
+
+    /// Where a new workspace opens: the active group's default folder, else the global
+    /// `vesta-new-dir`, else where you're standing (the built-in behavior).
+    static func newWorkspaceDir(active: String?, groupDir: String?, newDir: String?) -> String? {
+        groupDir ?? newDir ?? active
     }
 
     /// Any translucency in play → the window itself must be non-opaque.
@@ -276,6 +284,9 @@ func ghosttyConfigSelfCheck() -> String {
     assert(VestaConfig([:]).sidebarWidth == 224, "vesta defaults preserved")
     assert(VestaConfig(["vesta-link-click": "single"]).linkClick == .single, "vesta-link-click parsed")
     assert(VestaConfig(["vesta-link-click": "nonsense"]).linkClick == .cmd, "bad link-click falls back to ⌘")
+    assert(VestaConfig.newWorkspaceDir(active: "/x", groupDir: nil, newDir: nil) == "/x", "unset new-dir keeps cwd")
+    assert(VestaConfig.newWorkspaceDir(active: "/x", groupDir: nil, newDir: "/d") == "/d", "global new-dir")
+    assert(VestaConfig.newWorkspaceDir(active: "/x", groupDir: "/g", newDir: "/d") == "/g", "group dir overrides")
 
     // Malformed / edge lines must be skipped or normalized, never crash.
     let junk = """

@@ -36,6 +36,7 @@ final class VestaWindowController: NSWindowController {
     private let onRenameGroup:        (Int, String) -> Void
     private let onSetWorkspaceColor:  (Int, NSColor?) -> Void
     private let onSetGroupColor:      (Int, NSColor?) -> Void
+    private let onSetGroupDir:        (String, String?) -> Void   // by group id (async panel)
     private let onRemoveGroup:        (Int) -> Void
     private let onUngroup:            (Int) -> Void          // dissolve group, keep its workspaces
     private let onGroupFromWorkspace: (Int) -> Void
@@ -112,6 +113,7 @@ final class VestaWindowController: NSWindowController {
          onRenameGroup:       @escaping (Int, String) -> Void   = { _, _ in },
          onSetWorkspaceColor: @escaping (Int, NSColor?) -> Void = { _, _ in },
          onSetGroupColor:     @escaping (Int, NSColor?) -> Void = { _, _ in },
+         onSetGroupDir:       @escaping (String, String?) -> Void = { _, _ in },
          onRemoveGroup:       @escaping (Int) -> Void           = { _ in },
          onUngroup:           @escaping (Int) -> Void           = { _ in },
          onGroupFromWorkspace: @escaping (Int) -> Void          = { _ in },
@@ -137,6 +139,7 @@ final class VestaWindowController: NSWindowController {
         self.onRenameGroup       = onRenameGroup
         self.onSetWorkspaceColor = onSetWorkspaceColor
         self.onSetGroupColor     = onSetGroupColor
+        self.onSetGroupDir       = onSetGroupDir
         self.onRemoveGroup       = onRemoveGroup
         self.onUngroup           = onUngroup
         self.onGroupFromWorkspace = onGroupFromWorkspace
@@ -1335,6 +1338,24 @@ final class VestaWindowController: NSWindowController {
             self?.promptRenameGroup(g.groupIndex, current: g.name)
         })
         menu.addItem(colorMenuItem { [weak self] color in self?.onSetGroupColor(g.groupIndex, color) })
+        menu.addItem(BlockMenuItem(title: g.dir.map { "Default Folder: \(abbreviateHome($0))…" }
+                                   ?? "Set Default Folder…") { [weak self] in
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = true
+            panel.prompt = "Set"
+            panel.message = "New workspaces in “\(g.name)” open here"
+            if let d = g.dir { panel.directoryURL = URL(fileURLWithPath: d) }
+            panel.begin { resp in
+                if resp == .OK, let url = panel.url { self?.onSetGroupDir(g.id, url.path) }
+            }
+        })
+        if g.dir != nil {
+            menu.addItem(BlockMenuItem(title: "Clear Default Folder") { [weak self] in
+                self?.onSetGroupDir(g.id, nil)
+            })
+        }
         menu.addItem(BlockMenuItem(title: "Ungroup (keep workspaces)") { [weak self] in
             self?.onUngroup(g.groupIndex)
         })

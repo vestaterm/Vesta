@@ -49,6 +49,7 @@ struct SidebarGroup: Equatable {
     let name: String
     let collapsed: Bool
     var color: NSColor? = nil    // custom group tint (nil ⇒ accent)
+    var dir: String? = nil       // group's default folder, if set
     var id: String = ""          // stable Group.id — drag-reorder identity guard
     var groupIndex: Int = 0      // index into store.groups
     var members: [SidebarWorkspace]  // var so WindowContext can inject ports/dirty per member
@@ -62,8 +63,8 @@ enum SidebarItem: Equatable {
 
 // MARK: - Workspace/Group model
 
-/// A visual-only grouping of workspaces. Deliberately has NO cwd and NO behavior: it
-/// does not own sessions, it does not supply a default directory, it cannot be empty
+/// A visual grouping of workspaces. It does not own sessions; its only behavior is an
+/// optional default folder for ⌘T (`dir`, opt-in per group). It cannot be empty
 /// (the ops delete a group the moment its last member leaves). Membership is recorded
 /// on the workspace (`WS.groupID`); the group's members are the contiguous run of
 /// workspaces carrying its id, so sidebar order stays a single flat array.
@@ -72,6 +73,7 @@ struct Group {
     var name: String
     var color: NSColor? = nil    // custom tint, set via the sidebar context menu
     var collapsed: Bool = false
+    var dir: String? = nil       // default folder for ⌘T inside this group (overrides vesta-new-dir)
 }
 
 /// One sidebar row: a terminal session (PaneTree owns the live ghostty surfaces) plus
@@ -203,14 +205,25 @@ final class Workspace {
 
     /// Open a new workspace at the end of the list, top-level (never inside a group —
     /// grouping is an explicit user act). Defaults to the active workspace's cwd, so
-    /// ⌘T continues where you were standing.
+    /// ⌘T continues where you were standing — unless a default folder is set: the active
+    /// group's (then the new workspace joins that group too), else `vesta-new-dir`.
     func newWorkspace(at cwd: String? = nil) {
-        let dir = cwd ?? activeTreeIfAny?.focusedCwd ?? NSHomeDirectory()
+        let gid = cwd == nil && wss.indices.contains(activeW) ? wss[activeW].groupID : nil
+        // A configured folder that vanished (moved repo, unmounted volume) falls through.
+        func usable(_ d: String?) -> String? {
+            var isDir: ObjCBool = false
+            return d.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &isDir) && isDir.boolValue ? $0 : nil }
+        }
+        let groupDir = usable(gid.flatMap { g in groups.first { $0.id == g }?.dir })
+        let dir = cwd ?? VestaConfig.newWorkspaceDir(active: activeTreeIfAny?.focusedCwd,
+                                                     groupDir: groupDir, newDir: usable(VestaConfig.shared.newDir))
+            ?? NSHomeDirectory()
         let tree = makeTree(cwd: dir)
         wss.append(WS(tree: tree))
         activeW = wss.count - 1
         showActive()
         luaFire("session-opened", tree.paneID)
+        if groupDir != nil { moveToGroup(activeW, groupID: gid) }
     }
 
     /// Seed a `vesta-projects` config path as a DORMANT top-level workspace at the end of
@@ -382,6 +395,13 @@ final class Workspace {
         handleChange()
     }
 
+    /// By group id, not index: the folder panel is async, and the groups can shift under it.
+    func setGroupDir(id: String, _ dir: String?) {
+        guard let g = groups.firstIndex(where: { $0.id == id }) else { return }
+        groups[g].dir = dir
+        handleChange()
+    }
+
     func toggleGroupCollapsed(_ g: Int) {
         guard groups.indices.contains(g) else { return }
         groups[g].collapsed.toggle()
@@ -437,7 +457,7 @@ final class Workspace {
             // Collapsed groups still carry their members: the renderer hides the rows, but
             // the header aggregates their count/heat.
             return [.group(SidebarGroup(name: groups[gi].name, collapsed: groups[gi].collapsed,
-                                        color: groups[gi].color, id: gid, groupIndex: gi,
+                                        color: groups[gi].color, dir: groups[gi].dir, id: gid, groupIndex: gi,
                                         members: unit.map { dto($0, grouped: true) }))]
         }
     }
@@ -510,6 +530,7 @@ final class Workspace {
         let groupsData: [[String: Any]] = groups.map { g in
             var d: [String: Any] = ["id": g.id, "name": g.name, "collapsed": g.collapsed]
             if let c = g.color { d["color"] = hexString(c) }
+            if let dir = g.dir { d["dir"] = dir }
             return d
         }
         // Card tails survive relaunch (a dormant row has no viewport to capture). Gated on
@@ -550,7 +571,8 @@ final class Workspace {
             groups.append(Group(id: id,
                                 name: gd["name"] as? String ?? "group",
                                 color: (gd["color"] as? String).flatMap { ghosttyColor($0) },
-                                collapsed: gd["collapsed"] as? Bool ?? false))
+                                collapsed: gd["collapsed"] as? Bool ?? false,
+                                dir: gd["dir"] as? String))
         }
 
         let fm = FileManager.default
