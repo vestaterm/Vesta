@@ -116,8 +116,67 @@ public func ringSuffixFromSafeBoundary(_ data: Data, cap: Int) -> Data {
 /// when the cwd is unknown.
 public func coldRestoreBanner(cwd: String?) -> Data {
     let dir = cwd.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "~"
-    let s = "\u{1b}[?1049l\u{1b}[?1000l\u{1b}[?1002l\u{1b}[?1003l\u{1b}[?1006l\u{1b}[?7h\u{1b}[r\u{1b}[?25h\u{1b}(B\u{1b}[0m\u{1b}[999;1H\r\n\u{1b}[2m── vesta: session restarted — new shell in \(dir) ──\u{1b}[0m\r\n"
+    let s = bannerResets + "\r\n\u{1b}[2m── vesta: session restarted — new shell in \(dir) ──\u{1b}[0m\r\n"
     return Data(s.utf8)
+}
+private let bannerResets = "\u{1b}[?1049l\u{1b}[?1000l\u{1b}[?1002l\u{1b}[?1003l\u{1b}[?1006l\u{1b}[?7h\u{1b}[r\u{1b}[?25h\u{1b}(B\u{1b}[0m\u{1b}[999;1H"
+
+/// The part of a dead session's history that replays cleanly into a fresh terminal: everything
+/// after the LAST screen-positioning sequence. Plain line output replays fine at any size, but
+/// vertical cursor moves / absolute positioning / scroll regions / alt-screen switches only mean
+/// something on top of the exact screen + width they were drawn against. Replayed cold, a TUI's
+/// redraws (Claude Code, vim) smear into a jumble of concatenated spinner frames. Cutting after
+/// the last one keeps what was on screen since the last `clear`, prompt redraw or TUI exit.
+/// Earlier restart dividers are stripped first: they'd otherwise stack one per restart, and
+/// their own resets (`[r`, `[999;1H`) would count as positioning.
+// ponytail: forward byte scan, not a screen model. Horizontal moves, EL and ED-below aren't cut
+// points (zle emits them constantly). A TUI still running at death leaves its last partial frame.
+public func coldReplaySuffix(_ data: Data) -> Data {
+    var d = data
+    let resets = Data((bannerResets + "\r\n").utf8)
+    let ruleStart = Data("\u{1b}[2m── vesta: session restarted".utf8), ruleEnd = Data("\u{1b}[0m\r\n".utf8)
+    while let r = d.range(of: resets) { d.removeSubrange(r) }
+    while let r = d.range(of: ruleStart) {
+        let end = d.range(of: ruleEnd, in: r.upperBound..<d.endIndex)?.upperBound ?? d.endIndex
+        d.removeSubrange(r.lowerBound..<end)
+    }
+    let b = [UInt8](d)
+    var cut = 0, i = 0
+    while i + 1 < b.count {
+        guard b[i] == 0x1b, b[i + 1] == 0x5b else { i += 1; continue }   // ESC [
+        var j = i + 2
+        while j < b.count, (0x20...0x3f).contains(b[j]) { j += 1 }      // params + intermediates
+        guard j < b.count else { break }
+        let params = b[(i + 2)..<j]
+        switch b[j] {
+        case UInt8(ascii: "A"), UInt8(ascii: "F"), UInt8(ascii: "H"), UInt8(ascii: "f"),
+             UInt8(ascii: "d"), UInt8(ascii: "r"), UInt8(ascii: "L"), UInt8(ascii: "M"):
+            cut = j + 1
+        case UInt8(ascii: "h"), UInt8(ascii: "l"):
+            let mode = String(decoding: params, as: UTF8.self)
+            if ["?47", "?1047", "?1049"].contains(mode) { cut = j + 1 }
+        default: break
+        }
+        i = j + 1
+    }
+    return Data(b[cut...])
+}
+
+public func coldReplaySuffixSelfCheck() {
+    func d(_ s: String) -> Data { Data(s.utf8) }
+    func eq(_ a: Data, _ b: String, _ msg: String) { assert(a == d(b), "\(msg), got \(String(decoding: a, as: UTF8.self))") }
+    let plain = "$ ls\r\nfoo bar\r\n\u{1b}[31mred\u{1b}[0m\r\n\u{1b}[K\u{1b}[J\u{1b}[5C$ "
+    eq(coldReplaySuffix(d(plain)), plain, "plain shell output (EL, ED-below, CUF) replays whole")
+    eq(coldReplaySuffix(d("\u{1b}[2K\u{1b}[1A\u{1b}[2KTomfoolering…\r\n$ ")), "\u{1b}[2KTomfoolering…\r\n$ ",
+       "Claude Code's cursor-up redraw is cut after the last move")
+    eq(coldReplaySuffix(d("old\u{1b}[H\u{1b}[2Jnew\r\n")), "\u{1b}[2Jnew\r\n", "clear keeps only what followed it")
+    eq(coldReplaySuffix(d("$ vim\u{1b}[?1049h\u{1b}[5;1Hjunk\u{1b}[?1049l$ ")), "$ ", "an exited alt-screen app is cut away")
+    // Prior dividers are stripped whole — no stacking, and their resets aren't cut points.
+    var restored = d("$ echo hi\r\nhi\r\n")
+    restored.append(coldRestoreBanner(cwd: "/tmp")); restored.append(d("$ "))
+    restored.append(coldRestoreBanner(cwd: "/tmp")); restored.append(d("$ "))
+    eq(coldReplaySuffix(restored), "$ echo hi\r\nhi\r\n$ $ ", "old restart dividers are stripped")
+    print("coldReplaySuffixSelfCheck OK")
 }
 
 public func coldRestoreBannerSelfCheck() {

@@ -145,7 +145,9 @@ final class Session {
         if let data = FileManager.default.contents(atPath: path), !data.isEmpty {
             // Resume at the next ESC or newline, not wherever 256 KB happens to land — a
             // mid-sequence cut replays as literal junk (`;2;215;119;87m`) across the pane.
-            ring = ringSuffixFromSafeBoundary(data, cap: Session.ringCap)
+            // Then drop everything up to the last cursor-positioning sequence: a dead TUI's
+            // redraws garble when replayed into a fresh screen (see coldReplaySuffix).
+            ring = coldReplaySuffix(ringSuffixFromSafeBoundary(data, cap: Session.ringCap))
             logBytes = data.count
             seededFromLog = true   // history from a dead daemon's shell — the caller marks the cut
         }
