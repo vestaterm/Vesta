@@ -29,6 +29,7 @@ if argv.first == "selfcheck" {
     scrollbackSweepSelfCheck()
     scrollbackRingSelfCheck()
     coldRestoreBannerSelfCheck()
+    coldReplaySuffixSelfCheck()
     processTreeSelfCheck()
     upgradeStateSelfCheck()
     shellIntegrationSelfCheck()
