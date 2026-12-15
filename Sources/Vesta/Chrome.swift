@@ -36,7 +36,7 @@ final class VestaWindowController: NSWindowController {
     private let onRenameGroup:        (Int, String) -> Void
     private let onSetWorkspaceColor:  (Int, NSColor?) -> Void
     private let onSetGroupColor:      (Int, NSColor?) -> Void
-    private let onSetGroupDir:        (Int, String?) -> Void
+    private let onSetGroupDir:        (String, String?) -> Void   // by group id (async panel)
     private let onRemoveGroup:        (Int) -> Void
     private let onUngroup:            (Int) -> Void          // dissolve group, keep its workspaces
     private let onGroupFromWorkspace: (Int) -> Void
@@ -113,7 +113,7 @@ final class VestaWindowController: NSWindowController {
          onRenameGroup:       @escaping (Int, String) -> Void   = { _, _ in },
          onSetWorkspaceColor: @escaping (Int, NSColor?) -> Void = { _, _ in },
          onSetGroupColor:     @escaping (Int, NSColor?) -> Void = { _, _ in },
-         onSetGroupDir:       @escaping (Int, String?) -> Void  = { _, _ in },
+         onSetGroupDir:       @escaping (String, String?) -> Void = { _, _ in },
          onRemoveGroup:       @escaping (Int) -> Void           = { _ in },
          onUngroup:           @escaping (Int) -> Void           = { _ in },
          onGroupFromWorkspace: @escaping (Int) -> Void          = { _ in },
@@ -1348,12 +1348,12 @@ final class VestaWindowController: NSWindowController {
             panel.message = "New workspaces in “\(g.name)” open here"
             if let d = g.dir { panel.directoryURL = URL(fileURLWithPath: d) }
             panel.begin { resp in
-                if resp == .OK, let url = panel.url { self?.onSetGroupDir(g.groupIndex, url.path) }
+                if resp == .OK, let url = panel.url { self?.onSetGroupDir(g.id, url.path) }
             }
         })
         if g.dir != nil {
             menu.addItem(BlockMenuItem(title: "Clear Default Folder") { [weak self] in
-                self?.onSetGroupDir(g.groupIndex, nil)
+                self?.onSetGroupDir(g.id, nil)
             })
         }
         menu.addItem(BlockMenuItem(title: "Ungroup (keep workspaces)") { [weak self] in

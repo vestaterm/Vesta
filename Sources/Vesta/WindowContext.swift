@@ -80,7 +80,7 @@ final class WindowContext {
             onRenameGroup:     { [weak ws] g, name in ws?.renameGroup(g, name) },
             onSetWorkspaceColor: { [weak ws] i, color in ws?.setWorkspaceColor(i, color) },
             onSetGroupColor:     { [weak ws] g, color in ws?.setGroupColor(g, color) },
-            onSetGroupDir:       { [weak ws] g, dir in ws?.setGroupDir(g, dir) },
+            onSetGroupDir:       { [weak ws] id, dir in ws?.setGroupDir(id: id, dir) },
             onRemoveGroup:     { [weak ws] g in ws?.removeGroup(g) },
             onUngroup:         { [weak ws] g in ws?.ungroup(g) },
             onGroupFromWorkspace: { [weak ws] i in ws?.newGroupFromWorkspace(i) },

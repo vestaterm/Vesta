@@ -209,9 +209,14 @@ final class Workspace {
     /// group's (then the new workspace joins that group too), else `vesta-new-dir`.
     func newWorkspace(at cwd: String? = nil) {
         let gid = cwd == nil && wss.indices.contains(activeW) ? wss[activeW].groupID : nil
-        let groupDir = gid.flatMap { g in groups.first { $0.id == g }?.dir }
+        // A configured folder that vanished (moved repo, unmounted volume) falls through.
+        func usable(_ d: String?) -> String? {
+            var isDir: ObjCBool = false
+            return d.flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &isDir) && isDir.boolValue ? $0 : nil }
+        }
+        let groupDir = usable(gid.flatMap { g in groups.first { $0.id == g }?.dir })
         let dir = cwd ?? VestaConfig.newWorkspaceDir(active: activeTreeIfAny?.focusedCwd,
-                                                     groupDir: groupDir, newDir: VestaConfig.shared.newDir)
+                                                     groupDir: groupDir, newDir: usable(VestaConfig.shared.newDir))
             ?? NSHomeDirectory()
         let tree = makeTree(cwd: dir)
         wss.append(WS(tree: tree))
@@ -390,8 +395,9 @@ final class Workspace {
         handleChange()
     }
 
-    func setGroupDir(_ g: Int, _ dir: String?) {
-        guard groups.indices.contains(g) else { return }
+    /// By group id, not index: the folder panel is async, and the groups can shift under it.
+    func setGroupDir(id: String, _ dir: String?) {
+        guard let g = groups.firstIndex(where: { $0.id == id }) else { return }
         groups[g].dir = dir
         handleChange()
     }
