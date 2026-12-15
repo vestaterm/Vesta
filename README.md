@@ -271,6 +271,7 @@ look, so an untouched config changes nothing.
 | `vesta-font-size` | 13 | chrome font size |
 | `vesta-divider-width` | 8 | split divider grab width (1px hairline drawn) |
 | `vesta-projects` | — | comma-separated paths, each seeded as a dormant workspace row (skipped if the dir doesn't exist; never seeded twice) |
+| `vesta-new-dir` | — | folder new workspaces (`⌘T`, `+`) open in, instead of the active workspace's cwd. A group's own default folder (right-click the group → Set Default Folder…) overrides it, and new workspaces there join the group |
 | `vesta-persist` | true | run shells under `vestad` (survive quit); `false` = plain shells |
 | `vesta-lite` | false | lite mode: new windows (and the next launch) open ghostty-like — titlebar + terminal only, no sidebar/footer/workspaces; splits still work; shells are plain processes that **die when the window closes**. No session daemon is left running after a lite-only run; your full workspace setup (layout, plus scrollback unless `vesta-persist-scrollback = false`) is kept and returns when turned off, with fresh shells. `⌥⌘N` opens a single lite window any time |
 | `vesta-persist-scrollback` | true | mirror scrollback to disk (0600) so it survives a daemon restart — or a reboot, where the restored workspace gets a `── vesta: session restarted — new shell in <dir> ──` divider above its fresh prompt. `false` = opt out; terminal output can contain secrets (see [SECURITY.md](SECURITY.md)) |

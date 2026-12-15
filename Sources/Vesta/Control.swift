@@ -750,6 +750,7 @@ func printUsage() {
 
     Config (in your ghostty config; libghostty ignores the vesta- keys):
       vesta-projects = ~/a, ~/b      folders seeded as sidebar workspaces
+      vesta-new-dir = ~/code         where ⌘T opens (a group's default folder wins)
       vesta-accent = #889b94         selection / focus / tab accent
       vesta-surface = #161719        window + pane background override
       vesta-sidebar-width = 224      sidebar width in px
